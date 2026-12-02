@@ -8,7 +8,7 @@ Dieses Skript läuft einmal am Tag (GitHub Actions) und sorgt dafür, dass keine
    „Offen“ in der Airtable-Tabelle „Auslagen“. Das Feld „Schlüssel“ verhindert Doppelte.
 2. Hängt an einem offenen Posten ein Beleg, wird der Status „Beleg da“.
 3. Push-Mitteilungen über ntfy: „Quittung fehlt“ täglich, solange ein vergangener Posten offen ist,
-   „Morgen: …“ am Vorabend, „… Beleg abholen“ eine Stunde vor Beginn (zeitversetzt über ntfy), montags die Übersicht der Belege, die abgegeben werden können
+   „… Beleg abholen“ am Tag selbst, eine Stunde vor Beginn (am Vorabend zeitversetzt bei ntfy hinterlegt), montags die Übersicht der Belege, die abgegeben werden können
    (erst nach dem Termin).
 
 Gelöscht wird nie etwas. Einstellungen stehen in config/verein.toml unter [auslagen], Zugänge in
@@ -165,9 +165,7 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link, zeiten: 
                         click=link(None), message="\n".join(f"{kurz(z['datum'])} {z['posten']}" for z in fehlt[6:])))
     for z in offen:
         if z["datum"] == morgen:
-            out.append(dict(title=f"Morgen: {z['posten']}", priority=3, tags=["euro"], click=link(z["id"]),
-                            message=f"{z['team']} · {z['art']}. Quittung geben lassen und gleich fotografieren."))
-            # zweite Erinnerung am Tag selbst: ntfy stellt sie zeitversetzt zu (eine Stunde vor Beginn, sonst 9 Uhr)
+            # Erinnerung am Tag selbst: am Vorabend bei ntfy hinterlegt, zugestellt eine Stunde vor Beginn (sonst 9 Uhr)
             start = (zeiten or {}).get(z["key"])
             wann = start - timedelta(hours=1) if start else datetime.combine(date.fromisoformat(morgen), time(9), tz or ZoneInfo("Europe/Berlin"))
             out.append(dict(title=f"{z['posten']}: Beleg abholen", priority=4, tags=["receipt"], click=link(z["id"]),
@@ -187,7 +185,7 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link, zeiten: 
                            "Nach der Übergabe den Status auf „Erstattet“ setzen.",
                            f"{warten} weitere{'r' if warten == 1 else ''} Beleg{'' if warten == 1 else 'e'} "
                            f"warte{'t' if warten == 1 else 'n'} noch auf den Termin." if warten else ""]
-            out.append(dict(title=f"{len(reif)} Beleg{'' if len(reif) == 1 else 'e'} abzugeben ({summe} €)", priority=3,
+            out.append(dict(title=f"{len(reif)} Beleg{'' if len(reif) == 1 else 'e'} abzugeben ({summe} €)", priority=4,
                             tags=["file_folder"], click=link(None), message="\n".join(t for t in zeilen_text if t)))
     if fehler:
         out.append(dict(title="Auslagen: Es hakt", priority=3, tags=["warning"], message="\n".join(fehler)))

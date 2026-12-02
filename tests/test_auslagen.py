@@ -86,12 +86,12 @@ class Meldungen(unittest.TestCase):
     def titel(self, zeilen, heute, fehler=()):
         return [m["title"] for m in auslagen.meldungen(zeilen, heute, list(fehler), lambda i: f"link/{i}")]
 
-    def test_fehlt_taeglich_bis_erledigt_und_morgen_am_vorabend(self):
+    def test_fehlt_taeglich_bis_erledigt_und_abholen_am_tag_selbst(self):
         zeilen = [zeile("r1", "Cup", "2026-12-13"), zeile("r2", "Pokal", "2026-12-15"),
                   zeile("r3", "Erledigt", "2026-12-10", status="Keine Auslage")]
-        self.assertEqual(self.titel(zeilen, date(2026, 12, 12)), ["Morgen: Cup", "Cup: Beleg abholen"])
+        self.assertEqual(self.titel(zeilen, date(2026, 12, 12)), ["Cup: Beleg abholen"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 13)), ["Quittung fehlt: Cup"])
-        self.assertEqual(self.titel(zeilen, date(2026, 12, 14)), ["Quittung fehlt: Cup", "Morgen: Pokal", "Pokal: Beleg abholen"])
+        self.assertEqual(self.titel(zeilen, date(2026, 12, 14)), ["Quittung fehlt: Cup", "Pokal: Beleg abholen"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 11)), [])
 
     def test_beleg_abholen_eine_stunde_vor_beginn(self):
@@ -104,7 +104,7 @@ class Meldungen(unittest.TestCase):
         self.assertIn("Beginn 13:30 Uhr", m["Cup: Beleg abholen"]["message"])
         self.assertEqual(m["Ganztags: Beleg abholen"]["delay"], str(int(datetime(2026, 12, 13, 9, 0, tzinfo=TZ).timestamp())))
         self.assertNotIn("Schon da: Beleg abholen", m)        # Beleg hängt schon dran
-        self.assertNotIn("delay", m["Morgen: Cup"])
+        self.assertFalse([t for t in m if t.startswith("Morgen")])   # keine Erinnerung am Vortag
 
     def test_montags_uebersicht_und_kalenderfehler(self):
         zeilen = [zeile("r1", status="Beleg da", betrag=45.0), zeile("r2", status="Beleg da", form="Nur digital – noch drucken")]
