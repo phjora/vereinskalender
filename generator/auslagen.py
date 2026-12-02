@@ -186,7 +186,7 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link, zeiten: 
             zeilen_text = [f"{ohne}× fehlt noch der Betrag." if ohne else "", f"{drucken}× noch ausdrucken." if drucken else "",
                            "Nach der Übergabe den Status auf „Erstattet“ setzen.",
                            f"{warten} weitere{'r' if warten == 1 else ''} Beleg{'' if warten == 1 else 'e'} "
-                           f"wartet{'' if warten == 1 else 'n'} noch auf den Termin." if warten else ""]
+                           f"warte{'t' if warten == 1 else 'n'} noch auf den Termin." if warten else ""]
             out.append(dict(title=f"{len(reif)} Beleg{'' if len(reif) == 1 else 'e'} abzugeben ({summe} €)", priority=3,
                             tags=["file_folder"], click=link(None), message="\n".join(t for t in zeilen_text if t)))
     if fehler:
