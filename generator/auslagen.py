@@ -167,7 +167,7 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link) -> list[
             out.append(dict(title=f"{len(da)} Beleg{'' if len(da) == 1 else 'e'} abzugeben ({summe} €)", priority=3,
                             tags=["file_folder"], click=link(None), message="\n".join(t for t in zeilen_text if t)))
     if fehler:
-        out.append(dict(title="Auslagen: Kalender nicht lesbar", priority=2, tags=["warning"], message="\n".join(fehler)))
+        out.append(dict(title="Auslagen: Es hakt", priority=3, tags=["warning"], message="\n".join(fehler)))
     return out
 
 
@@ -183,6 +183,10 @@ def hole(url: str) -> str:
     return text
 
 
+class AirtableFehler(Exception):
+    pass
+
+
 def airtable(token: str, methode: str, url: str, daten: dict | None = None) -> dict:
     req = urllib.request.Request(url, method=methode, data=json.dumps(daten).encode() if daten else None,
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
@@ -192,8 +196,8 @@ def airtable(token: str, methode: str, url: str, daten: dict | None = None) -> d
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             if versuch == 2 or (e.code < 500 and e.code != 429):
-                raise SystemExit(f"FEHLER: Airtable antwortet mit {e.code} ({methode} Auslagen). "
-                                 "Bei 403: Der Token braucht Schreibrecht (data.records:write).") from None
+                raise AirtableFehler(f"Airtable antwortet mit {e.code} ({methode})"
+                                     + (" – der Token braucht Schreibrecht (data.records:write)" if e.code == 403 and methode != "GET" else "")) from None
         except Exception:
             if versuch == 2:
                 raise
@@ -235,28 +239,43 @@ def main() -> None:
         except Exception as e:          # ein Kalender fällt aus: die anderen trotzdem verarbeiten
             fehler.append(f"{q['mannschaft']} ({q['art']}): {type(e).__name__}")   # ohne Link – der ist geheim
 
-    zeilen = lade_zeilen(env["AIRTABLE_TOKEN"], basis)
+    def sende(liste: list[dict]) -> None:
+        for m in liste:
+            req = urllib.request.Request("https://ntfy.sh/", data=json.dumps({"topic": env["NTFY_TOPIC"], **m}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=30).read()
+
+    try:
+        zeilen = lade_zeilen(env["AIRTABLE_TOKEN"], basis)
+    except AirtableFehler as e:     # ohne Tabelle keine Erinnerungen: wenigstens Bescheid geben
+        sende([dict(title="Auslagen: Tabelle nicht lesbar", priority=4, tags=["warning"], message=str(e))])
+        raise SystemExit(f"FEHLER: {e}")
     neu, aendern = abgleich(soll, zeilen)
-    for i in range(0, len(neu), 10):
-        teil = neu[i:i + 10]
-        antwort = airtable(env["AIRTABLE_TOKEN"], "POST", basis, {"typecast": True, "records": [{"fields": {
-            "Posten": s["posten"], "Datum": s["datum"], "Mannschaft": s["team"], "Art": s["art"], "Status": "Offen",
-            "Ort": s["ort"], "Schlüssel": s["key"]}} for s in teil]})
-        for s, r in zip(teil, antwort["records"]):
-            zeilen.append(dict(id=r["id"], posten=s["posten"], datum=s["datum"], team=s["team"], art=s["art"], betrag=None,
-                               beleg=0, status="Offen", form="", key=s["key"]))
-    for i in range(0, len(aendern), 10):
-        airtable(env["AIRTABLE_TOKEN"], "PATCH", basis, {"records": aendern[i:i + 10]})
+    # Schreiben darf scheitern, ohne dass die Erinnerungen ausfallen: neue Posten gelten für diesen Lauf trotzdem
+    try:
+        for i in range(0, len(neu), 10):
+            teil = neu[i:i + 10]
+            for s in teil:
+                zeilen.append(dict(id=None, posten=s["posten"], datum=s["datum"], team=s["team"], art=s["art"], betrag=None,
+                                   beleg=0, status="Offen", form="", key=s["key"]))
+            antwort = airtable(env["AIRTABLE_TOKEN"], "POST", basis, {"typecast": True, "records": [{"fields": {
+                "Posten": s["posten"], "Datum": s["datum"], "Mannschaft": s["team"], "Art": s["art"], "Status": "Offen",
+                "Ort": s["ort"], "Schlüssel": s["key"]}} for s in teil]})
+            for z, r in zip(zeilen[-len(teil):], antwort["records"]):
+                z["id"] = r["id"]
+        for i in range(0, len(aendern), 10):
+            airtable(env["AIRTABLE_TOKEN"], "PATCH", basis, {"records": aendern[i:i + 10]})
+    except AirtableFehler as e:
+        fehler.append(f"Posten nicht gespeichert: {e}")
 
     def link(rec_id):
         return f"https://airtable.com/{env['AIRTABLE_BASE']}/{quote(tabelle)}" + (f"/{rec_id}" if rec_id else "")
 
     liste = meldungen(zeilen, heute, fehler, link)
-    for m in liste:
-        req = urllib.request.Request("https://ntfy.sh/", data=json.dumps({"topic": env["NTFY_TOPIC"], **m}).encode(),
-                                     headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=30).read()
-    print(f"auslagen    {len(neu)} neu, {len(aendern)} geändert, {len(liste)} Mitteilungen, {len(fehler)} Kalender nicht lesbar")
+    sende(liste)
+    print(f"auslagen    {len(neu)} neu, {len(aendern)} geändert, {len(liste)} Mitteilungen, {len(fehler)} Fehler")
+    for f in fehler:
+        print(f"FEHLER: {f}")
     if fehler:
         sys.exit(1)     # Lauf als fehlgeschlagen markieren – die Mitteilung ist schon raus
 

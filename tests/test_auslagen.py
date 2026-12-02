@@ -96,7 +96,7 @@ class Meldungen(unittest.TestCase):
     def test_montags_uebersicht_und_kalenderfehler(self):
         zeilen = [zeile("r1", status="Beleg da", betrag=45.0), zeile("r2", status="Beleg da", form="Nur digital – noch drucken")]
         m = auslagen.meldungen(zeilen, date(2026, 12, 14), ["U17 (kalender): URLError"], lambda i: "x")
-        self.assertEqual([x["title"] for x in m], ["2 Belege abzugeben (45,00 €)", "Auslagen: Kalender nicht lesbar"])
+        self.assertEqual([x["title"] for x in m], ["2 Belege abzugeben (45,00 €)", "Auslagen: Es hakt"])
         self.assertIn("1× fehlt noch der Betrag.", m[0]["message"])
         self.assertIn("1× noch ausdrucken.", m[0]["message"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 15)), [])
