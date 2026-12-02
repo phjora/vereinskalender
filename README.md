@@ -225,3 +225,16 @@ Neue `config/verein.toml` (Name, Slug, Farbe, Feeds), eigenes Logo, eigene Airta
 denselben Feldnamen, Secrets setzen, Pages auf „GitHub Actions“ stellen. Der Code bleibt gleich.
 Noch fest verdrahtet sind die bayerischen Feiertage, die Texte der Website und der Standard
 „Fußball“ als Abteilung für externe Feeds.
+
+## Auslagen: offene Quittungen
+
+`generator/auslagen.py` läuft einmal am Abend (Workflow „Auslagen – offene Quittungen“). Es legt für jedes
+Turnier und jedes Heimspiel aus den Kalendern einen Posten mit Status „Offen“ in der Airtable-Tabelle
+„Auslagen“ an und erinnert per ntfy, solange zu einem vergangenen Termin der Beleg fehlt. Wer den Beleg
+fotografiert und an den Posten hängt, hat ihn erledigt; „Keine Auslage“ schließt Posten ohne Kosten.
+Gelöscht wird nie etwas.
+
+- Einstellungen: `config/verein.toml`, Abschnitt `[auslagen]`.
+- Secrets: `AUSLAGEN_QUELLEN` (JSON-Liste der Kalender, siehe Kopf des Skripts), `NTFY_TOPIC`,
+  dazu `AIRTABLE_BASE` und ein Token mit Schreibrecht (`AUSLAGEN_AIRTABLE_TOKEN`, sonst `AIRTABLE_TOKEN`).
+- Tests: `tests/test_auslagen.py`.

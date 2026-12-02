@@ -284,3 +284,19 @@ name = "TSV Großhadern – Vorstand"
 beschreibung = "Alle internen Termine inklusive Vorstand."
 zugang = "intern"
 sichtbarkeit = ["trainer", "intern", "vorstand"]
+
+# ---------------------------------------------------------------------------
+# Auslagen (generator/auslagen.py): offene Posten für Startgebühren und Schiri-Spesen
+# start                ältere Termine werden nicht angelegt
+# tabelle              Airtable-Tabelle „Auslagen“ (ID, damit die Links in den Mitteilungen passen)
+# schiri_mannschaften  Mannschaften, bei deren Heimspielen ein Schiedsrichter bezahlt wird
+# heim_muster          woran der eigene Verein im Spieltitel zu erkennen ist (Regex)
+# ohne_gebuehr         Turniere mit diesem Wort im Titel kosten nichts und werden übersprungen (Regex)
+# ---------------------------------------------------------------------------
+[auslagen]
+start = "2026-12-01"
+tabelle = "tbly4zP1Z5CJRWdSc"
+zeitzone = "Europe/Berlin"
+schiri_mannschaften = ["U17"]
+heim_muster = "gro(ß|ss)hadern"
+ohne_gebuehr = "festival"

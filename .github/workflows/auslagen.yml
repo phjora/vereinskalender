@@ -1,0 +1,33 @@
+name: Auslagen – offene Quittungen
+
+# Einmal am Abend: Turniere und Heimspiele aus den Kalendern als offene Posten in Airtable anlegen
+# und per ntfy erinnern, solange eine Quittung fehlt. Veröffentlicht nichts.
+on:
+  schedule:
+    - cron: "40 17 * * *"   # 18:40 Winterzeit, 19:40 Sommerzeit
+  workflow_dispatch:        # manuell starten über "Run workflow"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auslagen
+
+jobs:
+  auslagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Offene Posten abgleichen und erinnern
+        env:
+          # eigener Token mit Schreibrecht, falls der Kalender-Token nur lesen darf
+          AIRTABLE_TOKEN: ${{ secrets.AUSLAGEN_AIRTABLE_TOKEN || secrets.AIRTABLE_TOKEN }}
+          AIRTABLE_BASE: ${{ secrets.AIRTABLE_BASE }}
+          AUSLAGEN_QUELLEN: ${{ secrets.AUSLAGEN_QUELLEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python generator/auslagen.py
