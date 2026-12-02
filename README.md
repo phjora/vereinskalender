@@ -231,7 +231,8 @@ Noch fest verdrahtet sind die bayerischen Feiertage, die Texte der Website und d
 `generator/auslagen.py` läuft einmal am Abend (Workflow „Auslagen – offene Quittungen“). Es legt für jedes
 Turnier und jedes Heimspiel aus den Kalendern einen Posten mit Status „Offen“ in der Airtable-Tabelle
 „Auslagen“ an und erinnert per ntfy, solange zu einem vergangenen Termin der Beleg fehlt. Wer den Beleg
-fotografiert und an den Posten hängt, hat ihn erledigt; „Keine Auslage“ schließt Posten ohne Kosten.
+fotografiert und an den Posten hängt, hat ihn erledigt; montags kommt die Liste der Belege, deren Termin
+vorbei ist und die damit abgegeben werden können; „Keine Auslage“ schließt Posten ohne Kosten.
 Gelöscht wird nie etwas.
 
 - Einstellungen: `config/verein.toml`, Abschnitt `[auslagen]`.

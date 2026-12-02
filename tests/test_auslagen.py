@@ -101,6 +101,18 @@ class Meldungen(unittest.TestCase):
         self.assertIn("1× noch ausdrucken.", m[0]["message"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 15)), [])
 
+    def test_abgeben_erst_nach_dem_termin(self):
+        zeilen = [zeile("r1", datum="2026-12-12", status="Beleg da", betrag=50.0),
+                  zeile("r2", datum="2026-12-19", status="Beleg da", betrag=100.0),
+                  zeile("r3", datum="2027-01-02", status="Beleg da", betrag=60.0)]
+        self.assertEqual(self.titel(zeilen, date(2026, 12, 7)), [])            # alle Turniere stehen noch aus
+        m = auslagen.meldungen(zeilen, date(2026, 12, 14), [], lambda i: "x")
+        self.assertEqual([x["title"] for x in m], ["1 Beleg abzugeben (50,00 €)"])
+        self.assertIn("2 weitere Belege warten noch auf den Termin.", m[0]["message"])
+        m = auslagen.meldungen(zeilen, date(2026, 12, 21), [], lambda i: "x")
+        self.assertEqual(m[0]["title"], "2 Belege abzugeben (150,00 €)")
+        self.assertIn("1 weiterer Beleg wartet noch auf den Termin.", m[0]["message"])
+
     def test_mehr_als_sechs_werden_zusammengefasst(self):
         zeilen = [zeile(f"r{i}", f"T{i}", "2026-12-01") for i in range(8)]
         self.assertEqual(self.titel(zeilen, date(2026, 12, 2))[-1], "… und 2 weitere Quittungen fehlen")

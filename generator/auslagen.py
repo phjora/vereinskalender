@@ -8,7 +8,8 @@ Dieses Skript läuft einmal am Tag (GitHub Actions) und sorgt dafür, dass keine
    „Offen“ in der Airtable-Tabelle „Auslagen“. Das Feld „Schlüssel“ verhindert Doppelte.
 2. Hängt an einem offenen Posten ein Beleg, wird der Status „Beleg da“.
 3. Push-Mitteilungen über ntfy: „Quittung fehlt“ täglich, solange ein vergangener Posten offen ist,
-   „Morgen: …“ am Vorabend, montags die Übersicht der Belege, die noch abzugeben sind.
+   „Morgen: …“ am Vorabend, montags die Übersicht der Belege, die abgegeben werden können
+   (erst nach dem Termin).
 
 Gelöscht wird nie etwas. Einstellungen stehen in config/verein.toml unter [auslagen], Zugänge in
 Secrets: AIRTABLE_TOKEN (mit Schreibrecht), AIRTABLE_BASE, AUSLAGEN_QUELLEN, NTFY_TOPIC.
@@ -157,14 +158,19 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link) -> list[
             out.append(dict(title=f"Morgen: {z['posten']}", priority=3, tags=["euro"], click=link(z["id"]),
                             message=f"{z['team']} · {z['art']}. Quittung geben lassen und gleich fotografieren."))
     if heute.weekday() == 0:
+        # Abgeben darf man einen Beleg erst, wenn das Turnier oder Spiel stattgefunden hat
         da = [z for z in zeilen if z["status"] == "Beleg da"]
-        if da:
-            summe = f"{sum(z['betrag'] or 0 for z in da):.2f}".replace(".", ",")
-            ohne = sum(1 for z in da if z["betrag"] is None)
-            drucken = sum(1 for z in da if z["form"] == "Nur digital – noch drucken")
+        reif = [z for z in da if z["datum"] and z["datum"] < h]
+        if reif:
+            summe = f"{sum(z['betrag'] or 0 for z in reif):.2f}".replace(".", ",")
+            ohne = sum(1 for z in reif if z["betrag"] is None)
+            drucken = sum(1 for z in reif if z["form"] == "Nur digital – noch drucken")
+            warten = len(da) - len(reif)
             zeilen_text = [f"{ohne}× fehlt noch der Betrag." if ohne else "", f"{drucken}× noch ausdrucken." if drucken else "",
-                           "Nach der Übergabe den Status auf „Erstattet“ setzen."]
-            out.append(dict(title=f"{len(da)} Beleg{'' if len(da) == 1 else 'e'} abzugeben ({summe} €)", priority=3,
+                           "Nach der Übergabe den Status auf „Erstattet“ setzen.",
+                           f"{warten} weitere{'r' if warten == 1 else ''} Beleg{'' if warten == 1 else 'e'} "
+                           f"wartet{'' if warten == 1 else 'n'} noch auf den Termin." if warten else ""]
+            out.append(dict(title=f"{len(reif)} Beleg{'' if len(reif) == 1 else 'e'} abzugeben ({summe} €)", priority=3,
                             tags=["file_folder"], click=link(None), message="\n".join(t for t in zeilen_text if t)))
     if fehler:
         out.append(dict(title="Auslagen: Es hakt", priority=3, tags=["warning"], message="\n".join(fehler)))
