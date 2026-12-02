@@ -46,6 +46,7 @@ class SollListe(unittest.TestCase):
         soll = auslagen.soll_aus({"mannschaft": "U9", "art": "spielerplus"}, SPIELERPLUS, CFG, TZ)
         self.assertEqual([(s["key"], s["datum"], s["art"], s["ort"]) for s in soll],
                          [("sp:tournament.2", "2026-12-13", "Startgebühr", "Weg 1, 80000 Musterdorf")])
+        self.assertEqual(f"{soll[0]['beginn']:%d.%m. %H:%M}", "13.12. 13:30")
 
     def test_kalender_heimspiele_und_turniere(self):
         soll = auslagen.soll_aus({"mannschaft": "U17", "art": "kalender"}, KALENDER, CFG, TZ)
@@ -88,10 +89,22 @@ class Meldungen(unittest.TestCase):
     def test_fehlt_taeglich_bis_erledigt_und_morgen_am_vorabend(self):
         zeilen = [zeile("r1", "Cup", "2026-12-13"), zeile("r2", "Pokal", "2026-12-15"),
                   zeile("r3", "Erledigt", "2026-12-10", status="Keine Auslage")]
-        self.assertEqual(self.titel(zeilen, date(2026, 12, 12)), ["Morgen: Cup"])
+        self.assertEqual(self.titel(zeilen, date(2026, 12, 12)), ["Morgen: Cup", "Cup: Beleg abholen"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 13)), ["Quittung fehlt: Cup"])
-        self.assertEqual(self.titel(zeilen, date(2026, 12, 14)), ["Quittung fehlt: Cup", "Morgen: Pokal"])
+        self.assertEqual(self.titel(zeilen, date(2026, 12, 14)), ["Quittung fehlt: Cup", "Morgen: Pokal", "Pokal: Beleg abholen"])
         self.assertEqual(self.titel(zeilen, date(2026, 12, 11)), [])
+
+    def test_beleg_abholen_eine_stunde_vor_beginn(self):
+        from datetime import datetime
+        zeilen = [zeile("r1", "Cup", "2026-12-13", key="sp:1"), zeile("r2", "Ganztags", "2026-12-13", key="tsv:2", team="U17"),
+                  zeile("r3", "Schon da", "2026-12-13", status="Beleg da", key="sp:3", team="U10")]
+        zeiten = {"sp:1": datetime(2026, 12, 13, 13, 30, tzinfo=TZ), "sp:3": datetime(2026, 12, 13, 10, 0, tzinfo=TZ)}
+        m = {x["title"]: x for x in auslagen.meldungen(zeilen, date(2026, 12, 12), [], lambda i: "x", zeiten, TZ)}
+        self.assertEqual(m["Cup: Beleg abholen"]["delay"], str(int(datetime(2026, 12, 13, 12, 30, tzinfo=TZ).timestamp())))
+        self.assertIn("Beginn 13:30 Uhr", m["Cup: Beleg abholen"]["message"])
+        self.assertEqual(m["Ganztags: Beleg abholen"]["delay"], str(int(datetime(2026, 12, 13, 9, 0, tzinfo=TZ).timestamp())))
+        self.assertNotIn("Schon da: Beleg abholen", m)        # Beleg hängt schon dran
+        self.assertNotIn("delay", m["Morgen: Cup"])
 
     def test_montags_uebersicht_und_kalenderfehler(self):
         zeilen = [zeile("r1", status="Beleg da", betrag=45.0), zeile("r2", status="Beleg da", form="Nur digital – noch drucken")]

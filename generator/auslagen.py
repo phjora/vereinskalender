@@ -8,7 +8,7 @@ Dieses Skript läuft einmal am Tag (GitHub Actions) und sorgt dafür, dass keine
    „Offen“ in der Airtable-Tabelle „Auslagen“. Das Feld „Schlüssel“ verhindert Doppelte.
 2. Hängt an einem offenen Posten ein Beleg, wird der Status „Beleg da“.
 3. Push-Mitteilungen über ntfy: „Quittung fehlt“ täglich, solange ein vergangener Posten offen ist,
-   „Morgen: …“ am Vorabend, montags die Übersicht der Belege, die abgegeben werden können
+   „Morgen: …“ am Vorabend, „… Beleg abholen“ eine Stunde vor Beginn (zeitversetzt über ntfy), montags die Übersicht der Belege, die abgegeben werden können
    (erst nach dem Termin).
 
 Gelöscht wird nie etwas. Einstellungen stehen in config/verein.toml unter [auslagen], Zugänge in
@@ -26,11 +26,11 @@ import json
 import os
 import re
 import sys
-import time
+import time as uhr
 import tomllib
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
@@ -68,6 +68,14 @@ def tag(wert: str | None, tz: ZoneInfo) -> str | None:
     return f"{m[1]}-{m[2]}-{m[3]}"
 
 
+def beginn(wert: str | None, tz: ZoneInfo) -> datetime | None:
+    """Startzeit eines Termins; None bei ganztägigen Terminen."""
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?", wert or "")
+    if not m:
+        return None
+    return datetime(*map(int, m.groups()[:6]), tzinfo=timezone.utc if m[7] else tz).astimezone(tz)
+
+
 def heimspiel(titel: str, muster: str) -> bool:
     """Der eigene Verein steht vorn: „Heim – Gast“ (so schreibt der Generator BFV-Spiele)."""
     m = re.search(muster, titel, flags=re.I)
@@ -87,7 +95,7 @@ def soll_aus(quelle: dict, text: str, cfg: dict, tz: ZoneInfo) -> list[dict]:
                 or e.get("STATUS", "").upper() == "CANCELLED"):
             continue
         ort = re.sub(r", Deutschland$", "", klar(e.get("LOCATION")))
-        posten = dict(datum=d, team=team, ort=ort)
+        posten = dict(datum=d, team=team, ort=ort, beginn=beginn(e.get("DTSTART"), tz))
         if art == "spielerplus":
             if uid.startswith("tournament.") and not (ohne and re.search(ohne, titel, flags=re.I)):
                 out.append(dict(posten, key="sp:" + uid, posten=titel, art="Startgebühr"))
@@ -139,7 +147,9 @@ def kurz(iso: str) -> str:
     return f"{int(iso[8:10])}.{int(iso[5:7])}."
 
 
-def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link) -> list[dict]:
+def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link, zeiten: dict | None = None,
+              tz: ZoneInfo | None = None) -> list[dict]:
+    """zeiten: Schlüssel → Startzeit aus dem Kalender, für die Erinnerung eine Stunde vor Beginn."""
     h, morgen = heute.isoformat(), (heute + timedelta(days=1)).isoformat()
     offen = sorted((z for z in zeilen if z["status"] == "Offen" and z["datum"]), key=lambda z: z["datum"])
     fehlt = [z for z in offen if z["datum"] <= h]
@@ -157,6 +167,13 @@ def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link) -> list[
         if z["datum"] == morgen:
             out.append(dict(title=f"Morgen: {z['posten']}", priority=3, tags=["euro"], click=link(z["id"]),
                             message=f"{z['team']} · {z['art']}. Quittung geben lassen und gleich fotografieren."))
+            # zweite Erinnerung am Tag selbst: ntfy stellt sie zeitversetzt zu (eine Stunde vor Beginn, sonst 9 Uhr)
+            start = (zeiten or {}).get(z["key"])
+            wann = start - timedelta(hours=1) if start else datetime.combine(date.fromisoformat(morgen), time(9), tz or ZoneInfo("Europe/Berlin"))
+            out.append(dict(title=f"{z['posten']}: Beleg abholen", priority=4, tags=["receipt"], click=link(z["id"]),
+                            delay=str(int(wann.timestamp())),
+                            message=f"{z['team']} · {z['art']}" + (f" · Beginn {start:%H:%M} Uhr" if start else "")
+                                    + "\nQuittung geben lassen, fotografieren, hier anhängen."))
     if heute.weekday() == 0:
         # Abgeben darf man einen Beleg erst, wenn das Turnier oder Spiel stattgefunden hat
         da = [z for z in zeilen if z["status"] == "Beleg da"]
@@ -207,7 +224,7 @@ def airtable(token: str, methode: str, url: str, daten: dict | None = None) -> d
         except Exception:
             if versuch == 2:
                 raise
-        time.sleep(10 * (versuch + 1))
+        uhr.sleep(10 * (versuch + 1))
 
 
 def lade_zeilen(token: str, basis: str) -> list[dict]:
@@ -277,7 +294,7 @@ def main() -> None:
     def link(rec_id):
         return f"https://airtable.com/{env['AIRTABLE_BASE']}/{quote(tabelle)}" + (f"/{rec_id}" if rec_id else "")
 
-    liste = meldungen(zeilen, heute, fehler, link)
+    liste = meldungen(zeilen, heute, fehler, link, {s["key"]: s["beginn"] for s in soll if s["beginn"]}, tz)
     sende(liste)
     print(f"auslagen    {len(neu)} neu, {len(aendern)} geändert, {len(liste)} Mitteilungen, {len(fehler)} Fehler")
     for f in fehler:
