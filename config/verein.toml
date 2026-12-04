@@ -22,6 +22,13 @@ zusaetzlich = [
   { datum = "12-31", name = "Silvester" },
 ]
 
+# Mannschaften, deren Trainings, Spiele und Turniere aus SpielerPlus kommen statt aus Airtable.
+# Eintrag = Mannschaft und Stichtag: Ab diesem Tag zählt nur noch SpielerPlus, Airtable-Serien der
+# Mannschaft enden am Tag davor. Der geheime Kalender-Link steht nicht hier, sondern im GitHub-Secret
+# (VK_QUELLEN oder AUSLAGEN_QUELLEN). Ohne Link im Secret bleibt alles bei Airtable.
+[spielerplus.ab]
+U9 = "2026-12-05"
+
 # Kombi-Kalender: mehrere Kalender in einem Link, jeder Termin nur einmal.
 # Alle Kombinationen bis "max" Kalender werden vorab erzeugt.
 [kombi]

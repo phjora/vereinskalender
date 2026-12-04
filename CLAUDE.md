@@ -58,6 +58,8 @@ Airtable-Connector:
 - Absage: Datensatz in „Ausfälle“ mit Datum, Mannschaft oder verknüpftem Termin und Grund.
 - Die Automationen bauen den Kalender danach selbst neu. Ohne Connector: sagen, was er im Formular
   eintragen soll.
+- Ausnahme U9: Trainings, Spiele und Turniere kommen aus SpielerPlus (README, „SpielerPlus“). Dort
+  eintragen lassen, nicht in Airtable; ein Airtable-Eintrag dieser Art würde ignoriert.
 
 IDs: Base `appWarqQIpadIrt7W`, Termine `tblxiEBXMwyz8Nh4H`, Ausfälle `tblI2kDv3CP8A8Sou`.
 Auswahloptionen (z. B. neue Abteilung) lassen sich über die API nicht ändern, nur per
@@ -71,6 +73,9 @@ dabei jedes Training, das nicht `STATUS:CANCELLED` ist. Daraus folgt:
 - Absagen müssen rückwirkend im Feed bleiben, mindestens ein Quartal. Deshalb liest der Generator
   Ausfälle der letzten 200 Tage (`AUSFALL_FORMEL`). Nicht wieder verkürzen.
 - Kategorie `Training` in `CATEGORIES`, Feed-IDs und UIDs nicht ändern.
+- U9-Trainings kommen ab dem Stichtag in `[spielerplus.ab]` aus SpielerPlus (UID `sp-training.…`,
+  einzeln statt als Serie, Kategorie weiterhin `Training`). Den Stichtag nicht nachträglich
+  verschieben: Davor zählen die Airtable-Trainings, danach die aus SpielerPlus, nie beide.
 
 ## Daily Note & Vault
 
@@ -110,8 +115,10 @@ Technik:
 - Das Formular „Termin absagen“ kennt nur Mannschaft und Tag und sagt damit nur Trainings ab.
   Turniere, Elternabende und Ähnliches gehen über die Tabelle oder das Interface (Feld „Termin“).
   Das Feld nicht ins Formular nehmen: Die Auswahl würde auch Titel interner Termine zeigen.
-- Tests decken `Feed.passt`, Feiertage, Absagen, das Einlesen aus Airtable und die BFV-Umwandlung ab.
-  Noch ohne Tests: persönliche Zugänge, Website.
+- Tests decken `Feed.passt`, Feiertage, Absagen, das Einlesen aus Airtable, die BFV-Umwandlung und
+  SpielerPlus ab. Noch ohne Tests: persönliche Zugänge, Website.
+- SpielerPlus: Ob abgesagte Termine im Export als `STATUS:CANCELLED` kommen oder verschwinden, ist
+  noch nicht an einem echten Fall geprüft. Beides wird verarbeitet.
 - Der BFV-Feed enthält nur kommende Spiele. Gespielte fallen danach aus dem Kalender. Idee: beim Build
   die zuletzt veröffentlichte Datei (oder ein Archiv) einlesen und vergangene BFV-Spiele behalten.
 

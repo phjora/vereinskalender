@@ -66,6 +66,7 @@ class Termin:
     auch_feiertags: bool = False
     zielgruppe: str = ""                          # Jugend / Erwachsene / Alle
     ausnahmen: set = field(default_factory=set)   # entfallende Tage (z. B. Feiertage)
+    quelle: str = ""                              # "" = Airtable/CSV/BFV, "spielerplus" = aus SpielerPlus
 
 
 @dataclass
@@ -195,10 +196,15 @@ def airtable_json(req) -> dict:
     """Ein Abruf bei Airtable mit bis zu drei Versuchen. Kurze Störungen (Netz, Serverfehler, Drosselung)
     sollen keinen fehlgeschlagenen Lauf auslösen. Fehler, die Warten nicht behebt (falscher Token,
     falsche Formel), werden sofort weitergereicht."""
+    return json.loads(hole_mit_wiederholung(req))
+
+
+def hole_mit_wiederholung(req) -> bytes:
+    """Ein Abruf mit bis zu drei Versuchen; 4xx-Fehler (außer Drosselung) werden sofort weitergereicht."""
     for versuch in range(3):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read())
+                return r.read()
         except urllib.error.HTTPError as e:
             if versuch == 2 or (e.code < 500 and e.code != 429):
                 raise
@@ -304,7 +310,8 @@ def wende_feiertage_an(termine: list[Termin], cfg: dict, heute: date | None = No
     heute = heute or datetime.now(ZoneInfo(cfg["verein"]["zeitzone"])).date()
     n = 0
     for t in termine:
-        if not t.wiederholung or t.auch_feiertags or t.kategorie not in kategorien:
+        # Serien – und einzelne Trainings aus SpielerPlus, wo es keine Serien gibt
+        if not (t.wiederholung or t.quelle == "spielerplus") or t.auch_feiertags or t.kategorie not in kategorien:
             continue
         erster = t.start.date() if isinstance(t.start, datetime) else t.start
         bis = max(erster, heute) + timedelta(days=800)
@@ -578,6 +585,157 @@ def externe_termine(feeds: list, tz: ZoneInfo) -> list[Termin]:
     return termine
 
 
+# --------------------------------------------------------------------------
+# SpielerPlus als Quelle für einzelne Mannschaften
+# --------------------------------------------------------------------------
+SP_ARTEN = {"training": "Training", "game": "Spiel", "tournament": "Turnier"}
+SP_LAND = re.compile(r",\s*(Deutschland|Germany|Germania|Allemagne|Alemania)$")
+
+
+def spielerplus_termine(text: str, mannschaft: str, abteilung: str, ab: date, tz: ZoneInfo) -> list[Termin]:
+    """Macht aus dem Kalender-Export von SpielerPlus öffentliche Termine der Mannschaft.
+
+    Übernommen werden Trainings, Spiele und Turniere ab dem Stichtag, und davon nur Titel, Zeit, Ort
+    und eine Absage. Beschreibungen und Links bleiben draußen, der Kalender ist öffentlich.
+    """
+    termine, block = [], None
+    for z in entfalte(text):
+        if z == "BEGIN:VEVENT":
+            block = {}
+        elif z == "END:VEVENT" and block is not None:
+            felder, block = block, None
+            uid = felder.get("UID", "").partition(":")[2].strip()
+            kategorie = SP_ARTEN.get(uid.split(".")[0])
+            roh = ical_text(felder.get("SUMMARY", ":").partition(":")[2]).strip()
+            if not kategorie or not roh or "DTSTART" not in felder:
+                continue
+            start = ical_zeit(felder["DTSTART"], tz)
+            tag_ = start.date() if isinstance(start, datetime) else start
+            if tag_ < ab:
+                continue
+            ende = ical_zeit(felder["DTEND"], tz) if "DTEND" in felder else start + timedelta(minutes=90)
+            if isinstance(start, datetime) and ende <= start:
+                ende = start + timedelta(minutes=90)
+            if kategorie == "Training" and roh.lower() == "training":
+                titel = f"Training {mannschaft}"
+            else:
+                titel = re.sub(r"^Spiel:\s*", "", roh) if kategorie == "Spiel" else roh
+                if kategorie == "Spiel" and titel.count(" - ") == 1:
+                    titel = titel.replace(" - ", " – ")
+                if mannschaft not in titel:
+                    titel = f"{titel} ({mannschaft})"
+            abgesagt = felder.get("STATUS", "").partition(":")[2].strip().upper() == "CANCELLED"
+            termine.append(Termin(
+                id=f"sp-{uid}", titel=titel, start=start, ende=ende,
+                ganztaegig=not isinstance(start, datetime), wiederholung="",
+                ort=SP_LAND.sub("", ical_text(felder.get("LOCATION", ":").partition(":")[2]).strip()),
+                abteilung=abteilung, kategorie=kategorie, mannschaft=mannschaft, sichtbarkeit="oeffentlich",
+                beschreibung="", zielgruppe=zielgruppe_fuer("", mannschaft),
+                absagen={tag_: ""} if abgesagt else {}, quelle="spielerplus"))
+        elif block is not None:
+            block.setdefault(re.split(r"[;:]", z, maxsplit=1)[0], z)
+    return termine
+
+
+def spielerplus_quellen(cfg: dict, roh: str) -> dict:
+    """Mannschaft -> (Link, Stichtag) für alle, die in der Konfiguration freigeschaltet sind UND deren
+    Link im Secret steht. Das Secret ist dieselbe Liste wie bei den Auslagen:
+    [{"mannschaft": "U9", "art": "spielerplus", "url": "https://…"}]"""
+    ab = cfg.get("spielerplus", {}).get("ab", {})
+    if not ab:
+        return {}
+    try:
+        liste = json.loads(roh) if roh else []
+    except ValueError:
+        fehler("Das Secret mit den SpielerPlus-Links ist kein gültiges JSON")
+    links = {q.get("mannschaft"): q.get("url") for q in liste
+             if isinstance(q, dict) and q.get("art") == "spielerplus" and q.get("url")}
+    return {m: (links[m], date.fromisoformat(str(tag_))) for m, tag_ in ab.items() if m in links}
+
+
+def lade_spielerplus(cfg: dict, feeds: list, tz: ZoneInfo, roh: str) -> list[Termin]:
+    """Holt die Termine aller freigeschalteten Mannschaften. Der Link ist geheim und erscheint nie im Log.
+    Ist SpielerPlus nicht erreichbar, bricht der Build ab: Der bisherige Stand bleibt online, statt dass
+    alle Trainings der Mannschaft aus dem Kalender verschwinden."""
+    termine = []
+    quellen = spielerplus_quellen(cfg, roh)
+    for m in cfg.get("spielerplus", {}).get("ab", {}):
+        if m not in quellen:
+            print(f"spielerplus {m}: kein Link hinterlegt, die Termine kommen weiter aus Airtable")
+    for m, (url, stichtag) in quellen.items():
+        abteilung = next((f.abteilungen[0] for f in feeds if f.mannschaften == [m] and len(f.abteilungen) == 1), "")
+        try:
+            req = urllib.request.Request(url.replace("webcal://", "https://", 1),
+                                         headers={"User-Agent": "Vereinskalender/1.0"})
+            text = hole_mit_wiederholung(req).decode("utf-8", errors="replace")
+        except Exception as e:  # die Fehlermeldung selbst könnte den Link enthalten
+            grund = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            fehler(f"SpielerPlus-Kalender der {m} nicht erreichbar ({grund})")
+        if "BEGIN:VCALENDAR" not in text:
+            fehler(f"SpielerPlus-Kalender der {m} liefert keine Kalenderdatei (Link abgelaufen?)")
+        neu = spielerplus_termine(text, m, abteilung, stichtag, tz)
+        print(f"spielerplus {m}: {len(neu)} Termine ab {stichtag:%d.%m.%Y}")
+        termine += neu
+    return termine
+
+
+def kuerze_fuer_spielerplus(termine: list[Termin], cfg: dict) -> list[Termin]:
+    """Eine Quelle je Mannschaft: Ab dem Stichtag zählt für Training, Spiel und Turnier nur SpielerPlus.
+    Airtable-Serien der Mannschaft enden am Tag davor, spätere Termine fallen weg. Alles andere
+    (Elternabend, Feier …) und alle anderen Mannschaften bleiben unberührt."""
+    ab = {m: date.fromisoformat(str(d)) for m, d in cfg.get("spielerplus", {}).get("ab", {}).items()}
+    bleibt, n = [], 0
+    for t in termine:
+        stichtag = ab.get(t.mannschaft)
+        if not stichtag or t.kategorie not in SP_ARTEN.values() or t.quelle or t.id.startswith("bfv-"):
+            bleibt.append(t)
+            continue
+        erster = t.start.date() if isinstance(t.start, datetime) else t.start
+        if erster >= stichtag:
+            n += 1
+            continue
+        if t.wiederholung:
+            teile = [p for p in t.wiederholung.split(";") if p]
+            bis = next((datetime.strptime(p[6:14], "%Y%m%d").date() for p in teile if p.startswith("UNTIL=")), None)
+            if bis is None or bis >= stichtag:
+                ende = datetime.combine(stichtag - timedelta(days=1), datetime.max.time(),
+                                        t.start.tzinfo if isinstance(t.start, datetime) else timezone.utc)
+                t.wiederholung = ";".join([p for p in teile if not p.startswith("UNTIL=")]
+                                          + [f"UNTIL={ende.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"])
+                n += 1
+        bleibt.append(t)
+    if n:
+        print(f"spielerplus {n} Airtable-Termine enden am Stichtag oder entfallen (ab dann zählt SpielerPlus)")
+    return bleibt
+
+
+def ohne_doppelte_spiele(termine: list[Termin]) -> list[Termin]:
+    """Steht ein Spiel der Mannschaft am selben Tag auch im BFV, gilt der BFV-Eintrag."""
+    def tag(t):
+        return t.start.date() if isinstance(t.start, datetime) else t.start
+    bfv = {(t.mannschaft, tag(t)) for t in termine if t.id.startswith("bfv-")}
+    return [t for t in termine
+            if not (t.quelle == "spielerplus" and t.kategorie == "Spiel" and (t.mannschaft, tag(t)) in bfv)]
+
+
+def fasse_trainings_zusammen(termine: list[Termin], heute: date) -> tuple[list[dict], list[Termin]]:
+    """Für die Website: SpielerPlus liefert jedes Training einzeln. Kommende Trainings mit gleichem
+    Wochentag, gleicher Uhrzeit und gleichem Ort (mindestens drei) werden zu einer Zeile
+    „jeden Mo, 17:55 Uhr“ zusammengefasst. Gibt (Zeilen, übrige Termine) zurück."""
+    gruppen = {}
+    for t in termine:
+        if (t.quelle == "spielerplus" and t.kategorie == "Training" and isinstance(t.start, datetime)
+                and t.start.date() >= heute and t.start.date() not in t.absagen):
+            gruppen.setdefault((t.abteilung, t.mannschaft, t.titel, t.start.weekday(), t.start.time(), t.ort), []).append(t)
+    zeilen, zusammengefasst = [], set()
+    for (_, _, _, wd, uhr, _), gruppe in sorted(gruppen.items(), key=lambda g: g[0][:5]):
+        if len(gruppe) >= 3:
+            erster = min(gruppe, key=lambda t: t.start)
+            zeilen.append({**termin_json(erster), "regel": f"jeden {WOCHENTAGE[wd]}, {uhr:%H:%M} Uhr"})
+            zusammengefasst |= {id(t) for t in gruppe}
+    return zeilen, [t for t in termine if id(t) not in zusammengefasst]
+
+
 class KombiFeed:
     """Mehrere Kalender in einem: ein Termin ist drin, wenn er in mindestens einem steht – aber nur einmal."""
     def __init__(self, feeds: list):
@@ -721,8 +879,11 @@ def schreibe_website(cfg: dict, feeds: list[Feed], termine: list[Termin], basis:
         return t.start.date() if isinstance(t.start, datetime) else t.start
 
     oeff = [t for t in termine if t.sichtbarkeit == "oeffentlich"]
-    einzel = sorted((t for t in oeff if not t.wiederholung and heute <= tag(t) <= grenze), key=tag)
-    regel = sorted((t for t in oeff if t.wiederholung), key=lambda t: (t.abteilung, t.mannschaft))
+    sp_regeln, ohne_sp_serien = fasse_trainings_zusammen(oeff, heute)
+    einzel = sorted((t for t in ohne_sp_serien if not t.wiederholung and heute <= tag(t) <= grenze), key=tag)
+    # nur Serien, die noch laufen (beendete – z. B. durch den SpielerPlus-Stichtag – nicht mehr auflisten)
+    regel = sorted((t for t in oeff if t.wiederholung and vorkommen(t, heute, heute + timedelta(days=400))),
+                   key=lambda t: (t.abteilung, t.mannschaft))
     abteilungen = sorted({t.abteilung for t in oeff if t.abteilung})
 
     feed_daten = [{"id": f.id, "name": f.name, "beschreibung": f.beschreibung,
@@ -737,7 +898,7 @@ def schreibe_website(cfg: dict, feeds: list[Feed], termine: list[Termin], basis:
         "kombi": {"max": int(cfg.get("kombi", {}).get("max", 3)),
                   "ohne": cfg.get("kombi", {}).get("ohne", ["alle"])},
         "termine": [termin_json(t) for t in einzel],
-        "regelmaessig": [termin_json(t) for t in regel],
+        "regelmaessig": [termin_json(t) for t in regel] + sp_regeln,
         "vorkommen": sorted(
             ({**termin_json(t), "start": s.isoformat(),
               "ende": (s + (t.ende - t.start)).isoformat() if isinstance(s, datetime) else None,
@@ -781,16 +942,20 @@ def main() -> None:
         if unbekannt:
             fehler(f"Feed '{f.id}': unbekannte Sichtbarkeit {unbekannt}")
     at_token, at_base = os.environ.get("AIRTABLE_TOKEN"), os.environ.get("AIRTABLE_BASE")
-    if at_token and at_base:
-        termine = lade_airtable(tz, at_token, at_base, os.environ.get("AIRTABLE_TABELLE", "Termine"))
-        print(f"feiertage   {wende_feiertage_an(termine, cfg)} Trainings an Feiertagen abgesagt")
+    airtable = bool(at_token and at_base)
+    termine = (lade_airtable(tz, at_token, at_base, os.environ.get("AIRTABLE_TABELLE", "Termine")) if airtable
+               else lade_termine(tz))
+    # SpielerPlus: Mannschaften mit Link im Secret kommen von dort, ihre Airtable-Termine enden am Stichtag
+    sp_roh = os.environ.get("VK_QUELLEN", "")
+    sp_termine = lade_spielerplus(cfg, feeds, tz, sp_roh)
+    aktiv = {m: stichtag.isoformat() for m, (_, stichtag) in spielerplus_quellen(cfg, sp_roh).items()}
+    termine = kuerze_fuer_spielerplus(termine, {"spielerplus": {"ab": aktiv}}) + sp_termine
+    print(f"feiertage   {wende_feiertage_an(termine, cfg)} Trainings an Feiertagen abgesagt")
+    if airtable:
         ausfaelle, n = airtable_abruf(at_token, at_base, "Ausfälle", AUSFALL_FORMEL)
         print(f"airtable    {len(ausfaelle)} Ausfälle ({n} API-Abrufe), "
               f"{wende_ausfaelle_an(termine, ausfaelle, cfg)} Termine als abgesagt markiert")
-    else:
-        termine = lade_termine(tz)
-        print(f"feiertage   {wende_feiertage_an(termine, cfg)} Trainings an Feiertagen abgesagt")
-    termine += externe_termine(feeds, tz)
+    termine = ohne_doppelte_spiele(termine + externe_termine(feeds, tz))
     stempel = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
     OUT.mkdir(exist_ok=True)

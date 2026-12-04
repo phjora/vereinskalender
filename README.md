@@ -14,9 +14,9 @@ damit das System später auch für andere Vereine genutzt werden kann.
 ## So hängt alles zusammen
 
 ```
-Airtable (Termine, Ausfälle)          BFV (iCal-Export je Mannschaft)
-        │  API, nur lesend                    │
-        └──────────────┬──────────────────────┘
+Airtable (Termine, Ausfälle)     BFV (Spiele)     SpielerPlus (einzelne Mannschaften)
+        │  API, nur lesend           │                    │
+        └──────────────┬─────────────┴────────────────────┘
                        ▼
         generator/build.py  (GitHub Actions)
                        ▼
@@ -126,6 +126,23 @@ Spiel, öffentlich, ID `bfv-<uid>`). Ist der BFV nicht erreichbar, läuft der Bu
 Den leeren Platzhalter, den der BFV ohne anstehende Spiele liefert (kein Titel, Datum 1969), überspringt
 der Generator. Der BFV-Feed enthält nur kommende Spiele; gespielte fallen danach aus dem Kalender.
 
+**SpielerPlus.** Für Mannschaften, die in `verein.toml` unter `[spielerplus.ab]` stehen, kommen
+Trainings, Spiele und Turniere aus dem Kalender-Export von SpielerPlus statt aus Airtable. So muss
+nichts doppelt gepflegt werden; die Regel ist: eine Quelle je Mannschaft.
+
+- Ab dem Stichtag zählt nur SpielerPlus. Airtable-Serien der Mannschaft (Training, Spiel, Turnier)
+  enden am Tag davor, spätere Einträge dieser Art werden ignoriert; der Build meldet, wie viele.
+  Elternabende, Feiern und alles ohne Mannschaft kommen weiter aus Airtable.
+- Übernommen werden nur Titel, Zeit und Ort. Beschreibungen und Links aus SpielerPlus bleiben draußen.
+  Die ID ist `sp-<uid>`, z. B. `sp-training.123`.
+- Eine Absage in SpielerPlus erscheint als abgesagt. Die Feiertagsregel und das Absage-Formular
+  („Mannschaft fällt aus“) gelten auch für diese Trainings.
+- Steht ein Spiel am selben Tag auch im BFV-Export, gilt der BFV-Eintrag.
+- Der Link ist geheim und steht im Secret `VK_QUELLEN` (ersatzweise `AUSLAGEN_QUELLEN`, dieselbe
+  Liste). Ohne Link bleibt alles bei Airtable. Ist SpielerPlus nach drei Versuchen nicht erreichbar,
+  bricht der Build ab und der bisherige Stand bleibt online.
+- Auf der Website werden gleichartige Trainings zu „jeden Mo, 17:55 Uhr“ zusammengefasst.
+
 **Mannschaftskalender.** Die Feed-ID ist Jahrgang plus Nummer, z. B. `2018-1` (U9) und `2010-1`
 (U17). Zum Saisonwechsel werden nur `name` und `mannschaften` hochgezählt, Abo-Links und QR-Codes
 bleiben gültig. Eine zweite Mannschaft desselben Jahrgangs bekommt `-2`. Jeder Mannschaftskalender
@@ -180,8 +197,9 @@ Workflow „Kalender bauen und veröffentlichen“, ein Job `bauen`. Auslöser:
 | `issues: opened` | Sofort-Neubau aus Airtable; nur Issues des Repo-Besitzers mit Titel „Kalender aktualisieren…“ |
 
 Secrets (Settings → Secrets and variables → Actions): `AIRTABLE_TOKEN` (nur `data.records:read`
-auf diese eine Base), `AIRTABLE_BASE`, `VK_INTERN_TOKENS`. Die Tokens der persönlichen Links werden
-in den Logs maskiert.
+auf diese eine Base), `AIRTABLE_BASE`, `VK_INTERN_TOKENS`, dazu für SpielerPlus `VK_QUELLEN` oder
+`AUSLAGEN_QUELLEN`. Die Tokens der persönlichen Links und die SpielerPlus-Links werden in den Logs
+maskiert.
 
 Bekannt:
 

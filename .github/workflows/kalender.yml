@@ -40,12 +40,20 @@ jobs:
       - name: Persönliche Zugangsschlüssel in den Logs unkenntlich machen
         env:
           VK_INTERN_TOKENS: ${{ secrets.VK_INTERN_TOKENS }}
+          VK_QUELLEN: ${{ secrets.VK_QUELLEN || secrets.AUSLAGEN_QUELLEN }}
         run: |
           python - <<'PY'
           import json, os
+          from urllib.parse import urlsplit, parse_qsl
           roh = os.environ.get("VK_INTERN_TOKENS") or "{}"
           for z in json.loads(roh).values():
               print(f"::add-mask::{z['token']}")
+          # geheime Kalender-Links (SpielerPlus) samt ihrer Schlüssel
+          for q in json.loads(os.environ.get("VK_QUELLEN") or "[]"):
+              url = q.get("url", "")
+              for wert in [url] + [w for _, w in parse_qsl(urlsplit(url).query)]:
+                  if len(wert) >= 6:
+                      print(f"::add-mask::{wert}")
           PY
 
       - name: Tests (bei einem Fehler wird nichts veröffentlicht)
@@ -57,6 +65,8 @@ jobs:
           VK_INTERN_TOKENS: ${{ secrets.VK_INTERN_TOKENS }}
           AIRTABLE_TOKEN: ${{ secrets.AIRTABLE_TOKEN }}
           AIRTABLE_BASE: ${{ secrets.AIRTABLE_BASE }}
+          # SpielerPlus-Links; dieselbe Liste wie bei den Auslagen, solange kein eigenes Secret gesetzt ist
+          VK_QUELLEN: ${{ secrets.VK_QUELLEN || secrets.AUSLAGEN_QUELLEN }}
         run: python generator/build.py
 
       - uses: actions/upload-pages-artifact@v3
