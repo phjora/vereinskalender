@@ -307,3 +307,5 @@ zeitzone = "Europe/Berlin"
 schiri_mannschaften = ["U17"]
 heim_muster = "gro(ß|ss)hadern"
 ohne_gebuehr = "festival"
+# Arten ohne ntfy-Erinnerung: Fahrtkosten legt ein eigenes Skript samt Nachweis an und rechnet sie quartalsweise ab
+ohne_erinnerung = ["Fahrt (Pkw)"]

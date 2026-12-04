@@ -148,8 +148,10 @@ def kurz(iso: str) -> str:
 
 
 def meldungen(zeilen: list[dict], heute: date, fehler: list[str], link, zeiten: dict | None = None,
-              tz: ZoneInfo | None = None) -> list[dict]:
-    """zeiten: Schlüssel → Startzeit aus dem Kalender, für die Erinnerung eine Stunde vor Beginn."""
+              tz: ZoneInfo | None = None, ohne: list[str] | tuple = ()) -> list[dict]:
+    """zeiten: Schlüssel → Startzeit aus dem Kalender, für die Erinnerung eine Stunde vor Beginn.
+    ohne: Arten ohne Erinnerung (z. B. Fahrtkosten, die ein anderes Werkzeug samt Nachweis pflegt)."""
+    zeilen = [z for z in zeilen if z["art"] not in ohne]
     h, morgen = heute.isoformat(), (heute + timedelta(days=1)).isoformat()
     offen = sorted((z for z in zeilen if z["status"] == "Offen" and z["datum"]), key=lambda z: z["datum"])
     fehlt = [z for z in offen if z["datum"] <= h]
@@ -292,7 +294,8 @@ def main() -> None:
     def link(rec_id):
         return f"https://airtable.com/{env['AIRTABLE_BASE']}/{quote(tabelle)}" + (f"/{rec_id}" if rec_id else "")
 
-    liste = meldungen(zeilen, heute, fehler, link, {s["key"]: s["beginn"] for s in soll if s["beginn"]}, tz)
+    liste = meldungen(zeilen, heute, fehler, link, {s["key"]: s["beginn"] for s in soll if s["beginn"]}, tz,
+                      cfg.get("ohne_erinnerung", []))
     sende(liste)
     print(f"auslagen    {len(neu)} neu, {len(aendern)} geändert, {len(liste)} Mitteilungen, {len(fehler)} Fehler")
     for f in fehler:
