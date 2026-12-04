@@ -254,6 +254,8 @@ vorbei ist und die damit abgegeben werden können; „Keine Auslage“ schließt
 Gelöscht wird nie etwas.
 
 - Einstellungen: `config/verein.toml`, Abschnitt `[auslagen]`.
+- Arten in `ohne_erinnerung` (z. B. Fahrtkosten, die ein eigenes Skript samt Nachweis anlegt und
+  quartalsweise abrechnet) bleiben in der Tabelle, lösen aber keine Pushes aus und zählen nicht in der Montagssumme.
 - Secrets: `AUSLAGEN_QUELLEN` (JSON-Liste der Kalender, siehe Kopf des Skripts), `NTFY_TOPIC`,
   dazu `AIRTABLE_BASE` und ein Token mit Schreibrecht (`AUSLAGEN_AIRTABLE_TOKEN`, sonst `AIRTABLE_TOKEN`).
 - Tests: `tests/test_auslagen.py`.
