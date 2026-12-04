@@ -126,6 +126,15 @@ class Meldungen(unittest.TestCase):
         self.assertEqual(m[0]["title"], "2 Belege abzugeben (150,00 €)")
         self.assertIn("1 weiterer Beleg wartet noch auf den Termin.", m[0]["message"])
 
+    def test_arten_ohne_erinnerung_werden_ignoriert(self):
+        zeilen = [zeile("r1", "Cup", "2026-12-13"), zeile("r2", "Fahrt: Cup", "2026-12-13", art="Fahrt (Pkw)"),
+                  zeile("r3", "Fahrt: Pokal", "2026-12-15", art="Fahrt (Pkw)"),
+                  zeile("r4", "Fahrt: Liga", "2026-12-10", status="Beleg da", betrag=9.0, art="Fahrt (Pkw)")]
+        m = auslagen.meldungen(zeilen, date(2026, 12, 14), [], lambda i: "x", ohne=["Fahrt (Pkw)"])
+        self.assertEqual([x["title"] for x in m], ["Quittung fehlt: Cup"])   # keine Fahrt, keine Montagssumme
+        m = auslagen.meldungen(zeilen, date(2026, 12, 14), [], lambda i: "x")
+        self.assertIn("Quittung fehlt: Fahrt: Cup", [x["title"] for x in m])   # ohne Einstellung wie bisher
+
     def test_mehr_als_sechs_werden_zusammengefasst(self):
         zeilen = [zeile(f"r{i}", f"T{i}", "2026-12-01") for i in range(8)]
         self.assertEqual(self.titel(zeilen, date(2026, 12, 2))[-1], "… und 2 weitere Quittungen fehlen")
