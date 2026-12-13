@@ -588,15 +588,16 @@ def externe_termine(feeds: list, tz: ZoneInfo) -> list[Termin]:
 # --------------------------------------------------------------------------
 # SpielerPlus als Quelle für einzelne Mannschaften
 # --------------------------------------------------------------------------
-SP_ARTEN = {"training": "Training", "game": "Spiel", "tournament": "Turnier"}
+SP_ARTEN = {"training": "Training", "game": "Spiel", "tournament": "Turnier", "event": "Veranstaltung"}
+SP_NUR_DORT = {"Training", "Spiel", "Turnier"}   # ab dem Stichtag nur noch aus SpielerPlus, nicht aus Airtable
 SP_LAND = re.compile(r",\s*(Deutschland|Germany|Germania|Allemagne|Alemania)$")
 
 
 def spielerplus_termine(text: str, mannschaft: str, abteilung: str, ab: date, tz: ZoneInfo) -> list[Termin]:
     """Macht aus dem Kalender-Export von SpielerPlus öffentliche Termine der Mannschaft.
 
-    Übernommen werden Trainings, Spiele und Turniere ab dem Stichtag, und davon nur Titel, Zeit, Ort
-    und eine Absage. Beschreibungen und Links bleiben draußen, der Kalender ist öffentlich.
+    Übernommen werden Trainings, Spiele, Turniere und sonstige Termine (Feier, Elternabend … als
+    Veranstaltung) ab dem Stichtag, und davon nur Titel, Zeit, Ort und eine Absage. Beschreibungen und Links bleiben draußen, der Kalender ist öffentlich.
     """
     termine, block = [], None
     for z in entfalte(text):
@@ -687,7 +688,7 @@ def kuerze_fuer_spielerplus(termine: list[Termin], cfg: dict) -> list[Termin]:
     bleibt, n = [], 0
     for t in termine:
         stichtag = ab.get(t.mannschaft)
-        if not stichtag or t.kategorie not in SP_ARTEN.values() or t.quelle or t.id.startswith("bfv-"):
+        if not stichtag or t.kategorie not in SP_NUR_DORT or t.quelle or t.id.startswith("bfv-"):
             bleibt.append(t)
             continue
         erster = t.start.date() if isinstance(t.start, datetime) else t.start

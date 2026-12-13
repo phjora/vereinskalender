@@ -128,11 +128,13 @@ der Generator. Der BFV-Feed enthält nur kommende Spiele; gespielte fallen danac
 
 **SpielerPlus.** Für Mannschaften, die in `verein.toml` unter `[spielerplus.ab]` stehen, kommen
 Trainings, Spiele und Turniere aus dem Kalender-Export von SpielerPlus statt aus Airtable. So muss
-nichts doppelt gepflegt werden; die Regel ist: eine Quelle je Mannschaft.
+nichts doppelt gepflegt werden; die Regel ist: eine Quelle je Mannschaft. Sonstige SpielerPlus-Termine
+(Feier, Elternabend …) kommen als öffentliche Veranstaltung der Mannschaft dazu.
 
 - Ab dem Stichtag zählt nur SpielerPlus. Airtable-Serien der Mannschaft (Training, Spiel, Turnier)
   enden am Tag davor, spätere Einträge dieser Art werden ignoriert; der Build meldet, wie viele.
-  Elternabende, Feiern und alles ohne Mannschaft kommen weiter aus Airtable.
+  Elternabende, Feiern und alles ohne Mannschaft aus Airtable bleiben; steht so ein Termin in
+  SpielerPlus und in Airtable, erscheint er doppelt (dann in Airtable löschen oder ablehnen).
 - Übernommen werden nur Titel, Zeit und Ort. Beschreibungen und Links aus SpielerPlus bleiben draußen.
   Die ID ist `sp-<uid>`, z. B. `sp-training.123`.
 - Eine Absage in SpielerPlus erscheint als abgesagt. Die Feiertagsregel und das Absage-Formular

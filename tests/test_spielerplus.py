@@ -70,8 +70,15 @@ class Umwandlung(unittest.TestCase):
         self.assertEqual(t["sp-tournament.6"].titel, "Hallentage U9/1")          # Mannschaft steht schon drin
         self.assertEqual((t["sp-game.7"].kategorie, t["sp-game.7"].titel), ("Spiel", "SV Beispiel – TSV Muster JG 2018 (U9)"))
 
-    def test_andere_arten_werden_nicht_uebernommen(self):
-        self.assertNotIn("sp-event.8", lies())
+    def test_sonstige_termine_als_veranstaltung(self):
+        t = lies()["sp-event.8"]
+        self.assertEqual((t.titel, t.kategorie, t.mannschaft, t.abteilung), ("Mannschaftsabend (U9)", "Veranstaltung", "U9", "Fußball"))
+        self.assertEqual((t.sichtbarkeit, t.zielgruppe, t.beschreibung), ("oeffentlich", "Jugend", ""))
+        self.assertEqual((t.start, t.ende), (zeit(2026, 12, 19, 18), zeit(2026, 12, 19, 20)))
+
+    def test_unbekannte_arten_werden_nicht_uebernommen(self):
+        text = ical(["UID:poll.1", "SUMMARY:Umfrage", "DTSTART;TZID=Europe/Berlin:20261219T180000"])
+        self.assertEqual(build.spielerplus_termine(text, "U9", "Fußball", AB, TZ), [])
 
     def test_ohne_titel_wird_uebersprungen(self):
         self.assertNotIn("sp-training.9", lies())
@@ -102,6 +109,7 @@ class Umwandlung(unittest.TestCase):
         self.assertEqual(drin(t["sp-training.2"]), {"alle", "fussball", "2018-1"})
         self.assertEqual(drin(t["sp-tournament.5"]), {"alle", "jugend", "fussball", "fussball-jugend", "2018-1"})
         self.assertEqual(drin(t["sp-game.7"]), {"alle", "fussball", "fussball-jugend", "2018-1"})
+        self.assertEqual(drin(t["sp-event.8"]), {"alle", "jugend", "fussball", "fussball-jugend", "2018-1"})
 
 
 class Regeln(unittest.TestCase):

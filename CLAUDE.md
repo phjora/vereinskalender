@@ -117,6 +117,9 @@ Technik:
   Das Feld nicht ins Formular nehmen: Die Auswahl würde auch Titel interner Termine zeigen.
 - Tests decken `Feed.passt`, Feiertage, Absagen, das Einlesen aus Airtable, die BFV-Umwandlung und
   SpielerPlus ab. Noch ohne Tests: persönliche Zugänge, Website.
+- SpielerPlus: Sonstige Termine (Feier, Elternabend …) landen öffentlich samt Adresse im Kalender.
+  Später eine Sichtbarkeit „nur Mannschaft“ (eigener Link je Team) oder den Ort solcher Termine
+  weglassen. Heute unkritisch, weil der Kalender nur privat genutzt wird.
 - SpielerPlus: Ob abgesagte Termine im Export als `STATUS:CANCELLED` kommen oder verschwinden, ist
   noch nicht an einem echten Fall geprüft. Beides wird verarbeitet.
 - Der BFV-Feed enthält nur kommende Spiele. Gespielte fallen danach aus dem Kalender. Idee: beim Build
